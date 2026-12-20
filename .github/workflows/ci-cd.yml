@@ -20,12 +20,20 @@ jobs:
       - name: Получение исходного кода
         uses: actions/checkout@v7
 
-      - name: Установка JDK 17 и кэширование Maven
+      - name: Установка JDK 17
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-          cache: maven
+
+      - name: Кэширование зависимостей Maven
+        id: maven-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
 
       - name: Сборка и тестирование
         run: mvn -B clean verify
@@ -40,3 +48,11 @@ jobs:
           path: target/wrong-parrot.jar
           if-no-files-found: error
           retention-days: 14
+
+      - name: Результат использования кэша
+        run: |
+          if [ "${{ steps.maven-cache.outputs.cache-hit }}" = "true" ]; then
+            echo "Кэш Maven восстановлен, зависимости загружать повторно не требуется." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Кэш Maven не найден, после этой сборки он будет сохранен." >> "$GITHUB_STEP_SUMMARY"
+          fi
