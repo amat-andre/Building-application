@@ -18,10 +18,10 @@ jobs:
 
     steps:
       - name: Получение исходного кода
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Установка JDK 17 и кэширование Maven
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -34,7 +34,7 @@ jobs:
         run: printf 'Привет\n' | java -jar target/wrong-parrot.jar
 
       - name: Публикация JAR как артефакта
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wrong-parrot
           path: target/wrong-parrot.jar
