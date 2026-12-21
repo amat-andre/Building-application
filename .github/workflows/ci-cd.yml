@@ -56,3 +56,71 @@ jobs:
           else
             echo "Кэш Maven не найден, после этой сборки он будет сохранен." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  docker:
+    name: Сборка и публикация Docker-образа
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/amat-andre/building-application
+      IMAGE_VERSION: 1.0.0
+
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v7
+
+      - name: Настройка Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Вход в GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Формирование тегов образа
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ env.IMAGE_VERSION }}
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Сборка и публикация образа
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=java-docker
+          cache-to: type=gha,scope=java-docker,mode=max
+
+      - name: Скачивание опубликованного образа
+        run: docker pull "${IMAGE_NAME}:${IMAGE_VERSION}"
+
+      - name: Проверка приложения в контейнере
+        run: |
+          output="$(printf 'Привет\n' | docker run --rm -i "${IMAGE_NAME}:${IMAGE_VERSION}")"
+          echo "$output"
+          if [[ "$output" != *"Попка-дурак!"* ]]; then
+            echo "Приложение вернуло неожиданный ответ"
+            exit 1
+          fi
+
+      - name: Сводка публикации
+        run: |
+          {
+            echo "Образ: ${IMAGE_NAME}"
+            echo "Основной тег: ${IMAGE_VERSION}"
+            echo "Дополнительные теги: latest и тег по SHA коммита"
+            echo "Скачивание образа и запуск контейнера выполнены успешно."
+          } >> "$GITHUB_STEP_SUMMARY"
