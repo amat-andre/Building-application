@@ -16,6 +16,16 @@ public final class WrongParrot {
     }
 
     public static void main(String[] args) throws IOException {
+        boolean httpMode = args.length > 0 && "--server".equals(args[0]);
+        httpMode = httpMode || "http".equalsIgnoreCase(System.getenv("APP_MODE"));
+        if (httpMode) {
+            WrongParrotServer server = new WrongParrotServer(8080);
+            Runtime.getRuntime().addShutdownHook(new Thread(server::close));
+            server.start();
+            System.out.println("Wrong Parrot is listening on 0.0.0.0:8080");
+            return;
+        }
+
         BufferedReader reader = new BufferedReader(
                 new InputStreamReader(System.in, StandardCharsets.UTF_8));
 
