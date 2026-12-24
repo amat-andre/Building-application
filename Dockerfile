@@ -16,4 +16,5 @@ RUN useradd --system --no-create-home --uid 10001 appuser
 COPY --from=build /app/target/wrong-parrot.jar ./app.jar
 
 USER appuser
+EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
