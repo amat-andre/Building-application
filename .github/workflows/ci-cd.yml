@@ -12,8 +12,84 @@ permissions:
   contents: read
 
 jobs:
+  sast:
+    name: SAST with CodeQL
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v7
+
+      - name: Установка JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Подготовка CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java
+          build-mode: manual
+
+      - name: Сборка для статического анализа
+        run: mvn -B -DskipTests package
+
+      - name: Анализ исходного кода
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: sast
+
+  sca:
+    name: SCA with Trivy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v7
+
+      - name: Проверка прямых и транзитивных зависимостей
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-sca.sarif
+
+      - name: Сохранение SCA-отчета
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-sca-report
+          path: trivy-sca.sarif
+          if-no-files-found: error
+          retention-days: 14
+
+  secrets:
+    name: Secret scanning with Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получение полной истории репозитория
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Поиск секретов
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
   build:
     name: Сборка, тесты и публикация JAR
+    needs: [sast, sca, secrets]
     runs-on: ubuntu-latest
 
     steps:
@@ -37,6 +113,15 @@ jobs:
 
       - name: Сборка и тестирование
         run: mvn -B clean verify
+
+      - name: Сохранение отчетов unit-тестов
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: target/surefire-reports
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Проверка запуска приложения
         run: printf 'Привет\n' | java -jar target/wrong-parrot.jar
