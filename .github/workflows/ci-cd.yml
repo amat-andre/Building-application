@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Проверка прямых и транзитивных зависимостей
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -209,3 +209,29 @@ jobs:
             echo "Дополнительные теги: latest и тег по SHA коммита"
             echo "Скачивание образа и запуск контейнера выполнены успешно."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: E2E опубликованного Docker-образа
+    needs: docker
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получение сценария проверки
+        uses: actions/checkout@v7
+
+      - name: Проверка пользовательского сценария в контейнере
+        env:
+          IMAGE_NAME: ghcr.io/amat-andre/building-application
+        run: |
+          image_ref="${IMAGE_NAME}:sha-${GITHUB_SHA::7}"
+          docker pull "$image_ref"
+          ./scripts/e2e-container.sh "$image_ref" e2e-results.txt
+
+      - name: Сохранение E2E-отчета
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: e2e-results.txt
+          if-no-files-found: error
+          retention-days: 14
