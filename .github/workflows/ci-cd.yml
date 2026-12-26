@@ -7,6 +7,13 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the tested image to the production server
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -145,7 +152,7 @@ jobs:
   docker:
     name: Сборка и публикация Docker-образа
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -213,7 +220,7 @@ jobs:
   e2e:
     name: E2E опубликованного Docker-образа
     needs: docker
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Получение сценария проверки
@@ -235,3 +242,92 @@ jobs:
           path: e2e-results.txt
           if-no-files-found: error
           retention-days: 14
+
+  deploy:
+    name: Деплой на удаленный сервер через Ansible
+    needs: e2e
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy)
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Получение Ansible playbook
+        uses: actions/checkout@v7
+
+      - name: Установка Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Установка Ansible
+        run: python -m pip install ansible-core==2.19.2
+
+      - name: Настройка защищенного SSH-подключения
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s %s\n' "$SSH_HOST" "$SSH_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Деплой опубликованного образа
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          image_tag="sha-${GITHUB_SHA::7}"
+          ansible-playbook \
+            -i ansible/inventory.yml \
+            ansible/deploy.yml \
+            --private-key ~/.ssh/id_ed25519 \
+            --ssh-common-args='-o StrictHostKeyChecking=yes -o BatchMode=yes' \
+            -e "ansible_host=$SSH_HOST" \
+            -e "ansible_user=$SSH_USER" \
+            -e "image_tag=$image_tag"
+
+      - name: Проверка идемпотентности повторным запуском
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          image_tag="sha-${GITHUB_SHA::7}"
+          set +e
+          output="$(ansible-playbook \
+            -i ansible/inventory.yml \
+            ansible/deploy.yml \
+            --private-key ~/.ssh/id_ed25519 \
+            --ssh-common-args='-o StrictHostKeyChecking=yes -o BatchMode=yes' \
+            -e "ansible_host=$SSH_HOST" \
+            -e "ansible_user=$SSH_USER" \
+            -e "image_tag=$image_tag" 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | sed -n '/PLAY RECAP/,$p' > ansible-idempotency.txt
+          if [[ $status -ne 0 ]] || ! grep -q 'changed=0' ansible-idempotency.txt; then
+            echo "Повторный запуск Ansible содержит изменения или завершился ошибкой"
+            exit 1
+          fi
+
+      - name: Сохранение подтверждения идемпотентности
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ansible-idempotency
+          path: ansible-idempotency.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Сводка деплоя
+        run: |
+          {
+            echo "Образ: ghcr.io/amat-andre/building-application:sha-${GITHUB_SHA::7}"
+            echo "Приложение: https://amat-andre.ydf-studio.com"
+            echo "Health check и полезный API-запрос выполнены на удаленном сервере."
+            echo "Повторный запуск Ansible: changed=0."
+          } >> "$GITHUB_STEP_SUMMARY"
