@@ -1,0 +1,91 @@
+---
+- name: Deploy Wrong Parrot
+  hosts: production
+  become: false
+  gather_facts: false
+
+  vars:
+    image_name: ghcr.io/amat-andre/building-application
+    app_dir: /opt/apps/amat-andre
+    app_domain: amat-andre.ydf-studio.com
+    compose_project_name: amat-andre
+
+  tasks:
+    - name: Validate deployment parameters
+      ansible.builtin.assert:
+        that:
+          - image_tag is defined
+          - image_tag is match('^sha-[0-9a-f]{7,40}$')
+          - ansible_host is defined
+          - ansible_user is defined
+        fail_msg: image_tag, ansible_host and ansible_user must be provided
+
+    - name: Create the application directory
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0750"
+
+    - name: Render the Compose file
+      ansible.builtin.template:
+        src: compose.yml.j2
+        dest: "{{ app_dir }}/compose.yml"
+        mode: "0640"
+
+    - name: Pull the requested image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-name
+          - "{{ compose_project_name }}"
+          - --file
+          - "{{ app_dir }}/compose.yml"
+          - pull
+          - amat-andre-app
+      changed_when: false
+
+    - name: Apply the Compose configuration
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-name
+          - "{{ compose_project_name }}"
+          - --file
+          - "{{ app_dir }}/compose.yml"
+          - up
+          - -d
+          - --no-deps
+          - --no-build
+          - amat-andre-app
+      register: compose_up
+      changed_when: (compose_up.stdout + compose_up.stderr) is search('Created|Started|Recreated|Restarted')
+
+    - name: Wait for the application through the public domain
+      ansible.builtin.uri:
+        url: "https://{{ app_domain }}/health"
+        method: GET
+        status_code: 200
+        return_content: true
+        timeout: 10
+      register: health_response
+      retries: 30
+      delay: 2
+      until: health_response.content == "OK"
+
+    - name: Verify the parrot API after deployment
+      ansible.builtin.uri:
+        url: "https://{{ app_domain }}/api/parrot"
+        method: POST
+        body: "Привет"
+        body_format: raw
+        headers:
+          Content-Type: text/plain; charset=utf-8
+        status_code: 200
+        return_content: true
+        timeout: 10
+      register: parrot_response
+      until: parrot_response.content == "Попка-дурак!"
+      retries: 5
+      delay: 2

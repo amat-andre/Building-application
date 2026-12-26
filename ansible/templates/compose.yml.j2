@@ -1,0 +1,25 @@
+name: "{{ compose_project_name }}"
+
+services:
+  amat-andre-app:
+    image: "{{ image_name }}:{{ image_tag }}"
+    command: ["--server"]
+    restart: unless-stopped
+
+    expose:
+      - "8080"
+
+    networks:
+      - proxy
+
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.amat-andre.rule: "Host(`{{ app_domain }}`)"
+      traefik.http.routers.amat-andre.entrypoints: "websecure"
+      traefik.http.routers.amat-andre.tls: "true"
+      traefik.http.routers.amat-andre.tls.certresolver: "letsencrypt"
+      traefik.http.services.amat-andre.loadbalancer.server.port: "8080"
+
+networks:
+  proxy:
+    external: true
