@@ -314,12 +314,28 @@ jobs:
             exit 1
           fi
 
+      - name: Проверка публичного домена с GitHub runner
+        run: |
+          health="$(curl -fsS --retry 5 --retry-all-errors --max-time 20 https://amat-andre.ydf-studio.com/health)"
+          response="$(curl -fsS --retry 5 --retry-all-errors --max-time 20 -X POST --data-binary 'Привет' https://amat-andre.ydf-studio.com/api/parrot)"
+          if [[ "$health" != "OK" ]] || [[ "$response" != "Попка-дурак!" ]]; then
+            echo "Публичный домен вернул неожиданный ответ"
+            exit 1
+          fi
+          {
+            echo "GET /health: $health"
+            echo "POST /api/parrot: $response"
+            echo "Result: PASS"
+          } | tee deployment-check.txt
+
       - name: Сохранение подтверждения идемпотентности
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ansible-idempotency
-          path: ansible-idempotency.txt
+          path: |
+            ansible-idempotency.txt
+            deployment-check.txt
           if-no-files-found: error
           retention-days: 14
 

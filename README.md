@@ -36,9 +36,17 @@ Security jobs стартуют параллельно. Дальнейшие эт
 - `unit-test-results` содержит XML и текстовые отчеты Maven Surefire;
 - `wrong-parrot` содержит исполняемый JAR;
 - `e2e-results` содержит проверенные HTTP-запросы и итог сценария;
-- `ansible-idempotency` содержит recap повторного запуска Ansible с `changed=0`.
+- `ansible-idempotency` содержит recap повторного запуска Ansible с `changed=0` и результаты проверки публичного домена с GitHub runner.
 
 JAR, отчеты тестов и проверок хранятся 14 дней. Для запуска JAR нужна Java 17 или новее.
+
+### Проверенный полный запуск
+
+Ручной запуск [№21](https://github.com/amat-andre/Building-application/actions/runs/52125769910) с `deploy=true` успешно выполнил все 7 jobs на коммите `32ff2a8`. Опубликован и развернут образ `ghcr.io/amat-andre/building-application:sha-32ff2a8`.
+
+В этом запуске прошли SAST, SCA, поиск секретов, 6 тестов и E2E опубликованного образа. Ansible проверил `GET /health` и `POST /api/parrot` через `https://amat-andre.ydf-studio.com`. Повторный запуск playbook завершился с `ok=7 changed=0 unreachable=0 failed=0`, то есть без ненужных изменений.
+
+В актуальной версии workflow добавлена еще одна независимая проверка домена с GitHub runner. Ее ответы сохраняются рядом с recap в артефакте `ansible-idempotency`.
 
 ## Приложение и API
 
